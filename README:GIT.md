@@ -117,8 +117,6 @@ repos, but can be installed using the following command:
 
 
 ## Diskspace Requirements
-======================
-
 The build produces a demo database and Virtuoso application packages
 that are quite large. At least 800 MB of free space should be available
 in the build file system.
@@ -137,7 +135,6 @@ executable, depending on platform and options.
 
 
 ## Generate build files
-
 To (re)generate the configure script and all related build files,
 use use the supplied script in your working directory:
 
