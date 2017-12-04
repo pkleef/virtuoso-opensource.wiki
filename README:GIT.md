@@ -1,12 +1,9 @@
-Using Virtuoso Open Source Edition GIT Tree
-===========================================
+# Using Virtuoso Open Source Edition GIT Tree
 
 Copyright (C) 1998-2017 OpenLink Software <vos.admin@openlinksw.com>
 
 
-Introduction
-------------
-
+## Introduction
 This document describes how to checkout a copy of the git tree for
 development purposes. It also lists the packages that need to be
 installed prior to generating the necessary scripts and Makefiles to
@@ -22,9 +19,7 @@ document.
 If you have any questions, please email us at <vos.admin@openlinksw.com>.
 
 
-Git Archive Server Access
--------------------------
-
+## Git Archive Server Access
 For main development OpenLink Software will publish the Virtuoso
 Open Source tree to GitHub and encourage everyone who is interested
 in tracking the project, to make an account there.
@@ -64,9 +59,7 @@ For more information read:
    https://sourceforge.net/scm/?type=git&group_id=161622
 
 
-Package Dependencies
---------------------
-
+## Package Dependencies
 To generate the configure script and all other build files necessary,
 please make sure the following packages and recommended versions are
 installed on your system.
@@ -110,22 +103,20 @@ If you have an older version than automake version 1.9 you can edit
 the configure.ac script around line 47 using the examples provided for
 each version.
 
-Mac OS X 10.10
---------------
+### Mac OS X 10.10
 Apple removed a number of programs from their Xcode.app commandline
 installation including the autoconf, automake, libtool, gperf and
 some other tools needed to build Virtuoso from a newly checked outGIT tree. We suggest using the HomeBrew package manager from
 http://brew.sh/ to install these tools.
 
-RedHat Enterprise Linux 7
--------------------------
+### RedHat Enterprise Linux 7
 On RedHat 7, the gperf tool is no longer available from the default
 repos, but can be installed using the following command:
 
     $ sudo yum --enablerepo=rhui-REGION-rhel-server-optional info gperf
 
 
-Diskspace Requirements
+## Diskspace Requirements
 ======================
 
 The build produces a demo database and Virtuoso application packages
@@ -145,22 +136,7 @@ and config files plus database, no more than a few MB for the server
 executable, depending on platform and options.
 
 
-Generate build files
-====================
-
-To (re)generate the configure script and all related build files,
-use use the supplied script in your working directory:
-
-    $ ./autogen.sh
-instead.
-
-The minimum working configuration consists of the server executable
-and config files plus database, no more than a few MB for the server
-executable, depending on platform and options.
-
-
-Generate build files
-====================
+## Generate build files
 
 To (re)generate the configure script and all related build files,
 use use the supplied script in your working directory:
