@@ -14,7 +14,7 @@ _Copyright (C) 1998-2017 [OpenLink Software](https://virtuoso.openlinksw.com) <v
 - [Diskspace Requirements](#diskspace-requirements)
 - [Generate build files](#generate-build-files)
 
-<!-- END -->
+<!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
 ## Introduction
 This document describes how to checkout a copy of the git tree for
