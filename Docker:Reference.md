@@ -1,6 +1,8 @@
-# OpenLink Virtuoso Open Source Edition 7.2 Docker Reference
+# OpenLink Virtuoso Open Source Edition 7.2
 
 _Copyright (C) 2019 [OpenLink Software](https://virtuoso.openlinksw.com)_
+
+# Docker reference
 
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
