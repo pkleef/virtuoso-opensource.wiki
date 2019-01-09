@@ -2,6 +2,30 @@
 
 _Copyright (C) 2019 [OpenLink Software](https://virtuoso.openlinksw.com)_
 
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+**Table of Contents**  
+
+- [Downloading the image](#downloading-the-image)
+- [Configurable resources](#configurable-resources)
+- [Ports](#ports)
+  - [Port `1111`](#port-1111)
+  - [Port `8890`](#port-8890)
+- [Volume(s)](#volumes)
+  - [`/database`](#database)
+- [Environment variables](#environment-variables)
+  - [`DBA_PASSWORD_FILE`](#dba_password_file)
+  - [`DAV_PASSWORD_FILE`](#dav_password_file)
+  - [`DBA_PASSWORD`](#dba_password)
+  - [`DAV_PASSWORD_FILE`](#dav_password_file-1)
+  - [`DAV_PASSWORD`](#dav_password)
+  - [`VIRTUOSO_LIC_FILE`](#virtuoso_lic_file)
+  - [`VIRTUOSO_INI_FILE`](#virtuoso_ini_file)
+- [Updating virtuoso.ini via environment settings](#updating-virtuosoini-via-environment-settings)
+
+<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+
+
 ## Downloading the image
 
 To pull the latest [Virtuoso](http://dbpedia.org/resource/Virtuoso_Universal_Server) 7.2 [docker](http://dbpedia.org/resource/Docker_(software)) image to your local system, you can use the following command: 
