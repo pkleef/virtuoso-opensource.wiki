@@ -1,1 +1,1 @@
-[Virtuoso OpenSource Edition ](https://vos.openlinksw.com/) - Copyright (C) 1998-2019 [OpenLink Software](https://virtuoso.openlinksw.com/)
+<small>Copyright (C) 1998-2019 [OpenLink Software](https://virtuoso.openlinksw.com/) - [Virtuoso OpenSource Edition](http://vos.openlinksw.com/)</small>
