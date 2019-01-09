@@ -2,6 +2,17 @@
 
 Copyright (C) 2019 OpenLink Software
 
+- [QuickStart Guide](#quickstart-guide)
+  - [Downloading the image](#downloading-the-image)
+  - [Creating a sample Virtuoso instance](#creating-a-sample-virtuoso-instance)
+    - [Passwords](#passwords)
+    - [Persistent storage](#persistent-storage)
+  - [Stopping the image](#stopping-the-image)
+  - [Restarting the image](#restarting-the-image)
+  - [Checking the startup log](#checking-the-startup-log)
+  - [Using isql to connect](#using-isql-to-connect)
+  - [Using an existing database](#using-an-existing-database)
+
 ## QuickStart Guide
 
 ### Downloading the image
