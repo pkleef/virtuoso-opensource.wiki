@@ -1,7 +1,20 @@
 # Using Virtuoso Open Source Edition GIT Tree
+ 
+_Copyright (C) 1998-2017 [OpenLink Software](https://virtuoso.openlinksw.com) <vos.admin@openlinksw.com>_
 
-Copyright (C) 1998-2017 OpenLink Software <vos.admin@openlinksw.com>
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+**Table of Contents**
 
+- [Introduction](#introduction)
+- [Git Archive Server Access](#git-archive-server-access)
+- [Package Dependencies](#package-dependencies)
+  - [Mac OS X 10.10](#mac-os-x-1010)
+  - [RedHat Enterprise Linux 7](#redhat-enterprise-linux-7)
+- [Diskspace Requirements](#diskspace-requirements)
+- [Generate build files](#generate-build-files)
+
+<!-- END
 
 ## Introduction
 This document describes how to checkout a copy of the git tree for
