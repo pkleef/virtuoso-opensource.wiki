@@ -1,6 +1,6 @@
 # Using Virtuoso Open Source Edition GIT Tree
  
-Copyright (C) 1998-2017 [OpenLink Software](https://virtuoso.openlinksw.com) <vos.admin@openlinksw.com>
+Copyright (C) 1998-2017 [OpenLink Software](https://virtuoso.openlinksw.com) <mailto:vos.admin@openlinksw.com>
 
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
