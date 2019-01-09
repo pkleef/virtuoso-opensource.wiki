@@ -15,6 +15,23 @@ Copyright (C) 2019 OpenLink Software
 
 ## QuickStart Guide
 
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+**Table of Contents**
+
+- [Downloading the image](#downloading-the-image)
+- [Creating a sample Virtuoso instance](#creating-a-sample-virtuoso-instance)
+  - [Passwords](#passwords)
+  - [Persistent storage](#persistent-storage)
+- [Stopping the image](#stopping-the-image)
+- [Restarting the image](#restarting-the-image)
+- [Checking the startup log](#checking-the-startup-log)
+- [Using isql to connect](#using-isql-to-connect)
+- [Using an existing database](#using-an-existing-database)
+
+<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+
+
 ### Downloading the image
 
 To pull the latest [Virtuoso](http://dbpedia.org/resource/Virtuoso_Universal_Server) 7.2 [docker](http://dbpedia.org/resource/Docker_%28software%29) image to your local system, you can use the following command: 
