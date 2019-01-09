@@ -1,5 +1,7 @@
 # OpenLink Virtuoso Open Source Edition 7.2 Docker Reference
 
+_Copyright (C) 2019 [OpenLink Software](https://virtuoso.openlinksw.com)_
+
 ## Downloading the image
 
 To pull the latest [Virtuoso](http://dbpedia.org/resource/Virtuoso_Universal_Server) 7.2 [docker](http://dbpedia.org/resource/Docker_(software)) image to your local system, you can use the following command: 
