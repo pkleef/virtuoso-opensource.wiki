@@ -3,6 +3,30 @@
 Copyright (C) 1998-2022 OpenLink Software <vos.admin@openlinksw.com>
 
 ## Table of Contents
+- [Introduction](#introduction)
+- [Package Dependencies](#package-dependencies)
+  * [Development packages](#development-packages)
+- [Diskspace Requirements](#diskspace-requirements)
+- [Make FAQ](#make-faq)
+  * [Recent systems](#recent-systems)
+    + [Linux 64-bit](#linux-64-bit)
+    + [Mac OS X 10.9-10.15 64-bit](#mac-os-x-109-1015-64-bit)
+    + [Mac OS X 11.x Universal](#mac-os-x-11x-universal)
+    + [Mac OS X 12.x Universal](#mac-os-x-12x-universal)
+    + [FreeBSD 64-bit](#freebsd-64-bit)
+  * [Legacy systems](#legacy-systems)
+    + [AIX 4.x 64-bit](#aix-4x-64-bit)
+    + [AIX 5.x 64-bit](#aix-5x-64-bit)
+    + [Digital Unix/OSF1 V5.0 64-bit](#digital-unix-osf1-v50-64-bit)
+    + [HP/UX 11.00 64-bit](#hp-ux-1100-64-bit)
+    + [HP/UX 11.23 Itanium 64-bit](#hp-ux-1123-itanium-64-bit)
+    + [Solaris 2.10 Opteron 64-bit](#solaris-210-opteron-64-bit)
+    + [Solaris 2.8 and above SPARC 64-bit](#solaris-28-and-above-sparc-64-bit)
+    + [Generic build environment](#generic-build-environment)
+- [Installation](#installation)
+- [Test Suite](#test-suite)
+- [Getting Started](#getting-started)
+- [VAD Packages](#vad-packages)
 
 
 ## Introduction
