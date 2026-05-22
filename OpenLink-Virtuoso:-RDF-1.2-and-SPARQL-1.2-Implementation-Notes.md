@@ -1,4 +1,4 @@
-# OpenLink Virtuoso: RDF 1.2 (RDF-star) and SPARQL 1.2 Implementation Notes
+# OpenLink Virtuoso: RDF 1.2 and SPARQL 1.2 Implementation Notes
 _Copyright 2026 OpenLink Software <support@openlinksw.com>_
 
 
