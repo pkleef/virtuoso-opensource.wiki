@@ -1,304 +1,729 @@
 # OpenLink Virtuoso: RDF 1.2 (RDF-star) and SPARQL 1.2 Implementation Notes
 _Copyright 2026 OpenLink Software <support@openlinksw.com>_
 
-## Introduction
-
-This document describes the RDF 1.2 and SPARQL 1.2 enhancements implemented in OpenLink Virtuoso, covering triple terms, reified triples, annotation syntax, directional language-tagged strings, new built-in functions, and related parser and serialization updates.
 
 ## Implementation Notes
 
-### Triple Terms (Core RDF 1.2 / RDF-star Feature)
+This document describes the RDF 1.2 and SPARQL 1.2 enhancements implemented in OpenLink Virtuoso,
+covering triple terms, reified triples, annotation syntax, directional language-tagged strings,
+new built-in functions, and related parser and serialization updates.
 
-Triple terms are the foundational RDF-star construct, allowing triples to appear as first-class values.
+---
 
-- Bare triple terms `<<( s p o )>>` — usable as object only, never as subject
-- Asserted triple terms `<<{ s p o }>>` — distinct token pair `TRIPLE_TERM_ASSERT_L/R`
-- Triple-term IRI minting via the `urn:rdf-star:triple:` namespace using `ttlp_make_triple_term_iri` and `rdf_star_tt_iri_from_values_qst`
-- New parse-tree node `SPAR_TRIPLE_TERM` (1026) and SQL builtins: `rdf_triple_impl`, `rdf_triple_term_iri_impl`, `rdf_triple_subject_impl`, `rdf_triple_predicate_impl`, `rdf_triple_object_impl`, `rdf_triple_component_lex_impl`, `rdf_istriple_impl`
+## Table of Contents
 
-**Example — bare triple term as object in Turtle:**
+- [Triple Terms](#triple-terms-core-rdf-12--rdf-star-feature)
+- [Reified Triples](#reified-triples)
+- [Annotation Syntax (Turtle / SPARQL)](#annotation-syntax-turtle--sparql)
+- [Directional Language-Tagged Strings](#directional-language-tagged-strings-rdfdirlangstring)
+- [New SPARQL 1.2 Built-in Functions](#new-sparql-12-built-in-functions)
+- [SPARQL 1.2 Prolog: `VERSION` Directive](#sparql-12-prolog-version-directive)
+- [New RDF Datatypes Recognized](#new-rdf-datatypes-recognized)
+- [RDF/XML Parser Extensions](#rdfxml-parser-extensions)
+- [N-Quads / N-Triples 1.2 Extensions](#n-quads--n-triples-12-extensions)
+- [Turtle / SPARQL Lexer Refinements](#turtle--sparql-lexer-refinements)
+- [Configuration / Compiler Hooks](#configuration--compiler-hooks)
+- [Result Serialization Updates](#result-serialization-updates)
+- [Notable Validation Rules Enforced](#notable-validation-rules-enforced)
+- [References](#references)
+
+---
+
+## Triple Terms (core RDF 1.2 / RDF-star feature)
+
+A *triple term* is a triple used as a term in another triple. Virtuoso models a
+triple term internally as a minted IRI under the namespace
+`urn:rdf-star:triple:`, and exposes it to the parser via the
+`SPAR_TRIPLE_TERM` (node code `1026`) parse-tree node.
+
+Two surface forms are supported:
+
+| Form                  | Syntax            | Where allowed                                  |
+| --------------------- | ----------------- | ---------------------------------------------- |
+| **Bare** triple term  | `<<( s p o )>>`   | Object position only — never as subject        |
+| **Asserted** triple term | `<<{ s p o }>>` | Object position; also asserts the inner triple |
+
+Tokens: `TRIPLE_TERM_ASSERT_L` (`<<{`) / `TRIPLE_TERM_ASSERT_R` (`}>>`).
+
+IRIs are minted by the C helpers `ttlp_make_triple_term_iri` /
+`rdf_star_tt_iri_from_values_qst`.
+
+### Inserting a triple with a bare triple-term object
+
+```turtle
+@prefix ex:   <http://example.org/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+# "Alice said that Bob knows Carol" — the inner triple is referenced but
+# NOT asserted into the graph.
+ex:alice prov:wasDerivedFrom <<( ex:bob ex:knows ex:carol )>> .
+```
+
+### Inserting with an asserted triple-term object
+
+```turtle
+@prefix ex:   <http://example.org/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+# Both rows enter the store: the outer prov:wasDerivedFrom row AND
+# the inner (ex:bob ex:knows ex:carol) triple.
+ex:alice prov:wasDerivedFrom <<{ ex:bob ex:knows ex:carol }>> .
+```
+
+### Querying triple terms with SPARQL
+
+```sparql
+PREFIX ex:   <http://example.org/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+# Match anything whose provenance is a triple term about ex:bob.
+SELECT ?who ?p ?o
+WHERE {
+  ?who prov:wasDerivedFrom <<( ex:bob ?p ?o )>> .
+}
+```
+
+### New SQL builtins for triple terms
+
+These can be called directly from SQL or from a SPARQL `bif:` function call:
+
+| Builtin                            | Purpose                                          |
+| ---------------------------------- | ------------------------------------------------ |
+| `rdf_triple_impl(s, p, o)`         | Build a triple-term IRI from three components.    |
+| `rdf_triple_term_iri_impl(...)`    | Low-level triple-term IRI minting.                |
+| `rdf_triple_subject_impl(tt)`      | Extract the subject of a triple-term IRI.         |
+| `rdf_triple_predicate_impl(tt)`    | Extract the predicate of a triple-term IRI.       |
+| `rdf_triple_object_impl(tt)`       | Extract the object of a triple-term IRI.          |
+| `rdf_triple_component_lex_impl(...)` | Extract a triple-term component as a lex value. |
+| `rdf_istriple_impl(x)`             | Returns 1 iff `x` is a triple-term IRI.           |
+
+```sql
+-- Inspect a triple term from SQL
+SELECT id_to_iri (rdf_triple_subject_impl (iri_to_id (?, 0))) AS subj
+  FROM (SELECT 'urn:rdf-star:triple:...your-hash...' AS x) tmp;
+```
+
+---
+
+## Reified Triples
+
+A *reifier* names a triple so that statements can be made about that naming.
+Virtuoso supports the RDF 1.2 reifier syntax and translates each form into a
+two-step pattern:
+
+1. The reifier itself (a blank node, an IRI, or anonymous) — a `urn:rdf-star:reifier:` IRI in canonical form.
+2. A triple `<reifier> rdf:reifies <triple-term-IRI>`.
+
+The `rdf:reifies` property and the `rdfs:Proposition` class are bootstrapped by
+the `RDF_12_VOCAB_INIT()` SQL routine into the graph `urn:rdf12:vocab`.
+
+| Surface form           | Meaning                                                       |
+| ---------------------- | ------------------------------------------------------------- |
+| `<< s p o >>`          | Shorthand: emit a *generated* blank-node reifier.             |
+| `<< s p o ~iri >>`     | Explicit reifier — name the reifier with `iri`.               |
+| `<< s p o ~_:b >>`     | Explicit reifier — use blank node `_:b`.                      |
+| `<< s p o ~ >>`        | Anonymous reifier (one-off, no name reusable elsewhere).      |
+
+### Shorthand reified triple
+
+```turtle
+@prefix ex:    <http://example.org/> .
+@prefix dct:   <http://purl.org/dc/terms/> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+
+# A bnode reifier is generated and connected via rdf:reifies to the
+# inner triple term. We can then make further statements about that reifier.
+<< ex:alice ex:knows ex:bob >> dct:created "2026-05-22"^^xsd:date .
+```
+
+### Explicit reifier (IRI)
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+# Reuse the same reifier IRI across multiple statements.
+<< ex:alice ex:knows ex:bob ~ex:claim1 >> dct:source     ex:emailThread42 .
+<< ex:alice ex:knows ex:bob ~ex:claim1 >> dct:created    "2026-05-22" .
+```
+
+### Explicit reifier (blank node)
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+<< ex:alice ex:knows ex:bob ~_:r1 >> dct:source ex:emailThread42 .
+_:r1 dct:created "2026-05-22" .
+```
+
+### Anonymous reifier
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+# No reusable name — the reifier is a one-off fresh blank node.
+<< ex:alice ex:knows ex:bob ~ >> dct:created "2026-05-22" .
+```
+
+### The `rdf:reifies` vocabulary
+
+The bootstrap routine inserts this into `urn:rdf12:vocab`:
+
+```turtle
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+rdf:reifies rdf:type         rdf:Property ;
+            rdfs:domain      rdfs:Resource ;
+            rdfs:range       rdfs:Proposition ;
+            rdfs:isDefinedBy rdf: ;
+            rdfs:label       "reifies" ;
+            rdfs:comment     "The subject reifies the object triple term." .
+```
+
+### Querying a reifier
+
+```sparql
+PREFIX ex:   <http://example.org/>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX dct:  <http://purl.org/dc/terms/>
+
+# Find the source attached to every reifier of (ex:alice ex:knows ex:bob).
+SELECT ?reifier ?source
+WHERE {
+  ?reifier rdf:reifies <<( ex:alice ex:knows ex:bob )>> ;
+           dct:source  ?source .
+}
+```
+
+---
+
+## Annotation Syntax (Turtle / SPARQL)
+
+Annotation blocks let you attach metadata to the *most recently written* triple
+without explicitly naming a reifier. They desugar to a generated reifier plus
+`rdf:reifies` triple plus the annotation properties.
+
+New tokens: `ANNOTATION_L` (`{|`), `ANNOTATION_R` (`|}`), `TILDE` / `TILDE_L`.
+
+### Annotation block — `{| ... |}`
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:alice ex:knows ex:bob {| dct:created "2026-05-22"^^xsd:date ;
+                            dct:source  ex:emailThread42       |} .
+```
+
+This is equivalent to:
+
+```turtle
+@prefix ex:    <http://example.org/> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix dct:   <http://purl.org/dc/terms/> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+
+ex:alice ex:knows ex:bob .
+_:r1     rdf:reifies <<( ex:alice ex:knows ex:bob )>> .
+_:r1     dct:created  "2026-05-22"^^xsd:date .
+_:r1     dct:source   ex:emailThread42 .
+```
+
+### Reifier suffix on the object — `~iri`, `~_:b`, `~`
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+# Bind a named reifier without an annotation block.
+ex:alice ex:knows ex:bob ~ex:claim1 .
+
+# Bind a blank-node reifier.
+ex:alice ex:knows ex:bob ~_:r2 .
+
+# Bind an anonymous reifier (no name).
+ex:alice ex:knows ex:bob ~ .
+```
+
+### Combining a reifier suffix and an annotation block
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:alice ex:knows ex:bob ~ex:claim1 {|
+    dct:created "2026-05-22"^^xsd:date ;
+    dct:source  ex:emailThread42
+|} .
+```
+
+### Annotations in SPARQL queries
+
+The same `{| ... |}` syntax can appear in SPARQL graph patterns:
+
+```sparql
+PREFIX ex:   <http://example.org/>
+PREFIX dct:  <http://purl.org/dc/terms/>
+
+SELECT ?who ?friend ?createdOn
+WHERE {
+  ?who ex:knows ?friend {| dct:created ?createdOn |} .
+}
+```
+
+---
+
+## Directional Language-Tagged Strings (`rdf:dirLangString`)
+
+A `dirLangString` literal carries both a language tag and a base text
+direction. Virtuoso persists the direction in the language tag itself, so the
+internal representation is e.g. `ar--rtl` or `en--ltr`.
+
+| Format               | Direction                       |
+| -------------------- | ------------------------------- |
+| Turtle `"…"@lang--ltr` / `"…"@lang--rtl` | Direction encoded in tag       |
+| SPARQL `"…"@lang~ltr` / `"…"@lang~rtl`   | Direction via `~ltr` / `~rtl`  |
+
+Implementation notes:
+
+- New lexer tokens `DIR_LTR` / `DIR_RTL` and lexer state `TURTLE_DIR_AFTER_LANG`.
+- New parse-tree field `ttlp_obj_dir`; `ttlp_triple_l_and_inf_prepare` gained
+  an `o_dir` parameter.
+- Datatype: `<http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString>`.
+
+### Insert with Turtle
+
 ```turtle
 @prefix ex: <http://example.org/> .
 
-ex:bob ex:believes <<( ex:alice ex:knows ex:carol )>> .
+# Arabic, right-to-left
+ex:doc1 ex:title "مرحبا بالعالم"@ar--rtl .
+
+# English, left-to-right
+ex:doc1 ex:title "Hello, world"@en--ltr .
 ```
 
-**Example — querying a triple term in SPARQL:**
+### Query with SPARQL
+
 ```sparql
-SELECT ?who WHERE {
-  ex:bob ex:believes <<( ex:alice ex:knows ?who )>> .
+PREFIX ex:  <http://example.org/>
+
+# Note SPARQL uses `~ltr` / `~rtl`, NOT `--ltr` / `--rtl`.
+SELECT ?doc
+WHERE {
+  ?doc ex:title "مرحبا بالعالم"@ar~rtl .
 }
 ```
 
-**Example — asserted triple term (also stored as an asserted fact):**
-```turtle
-ex:bob ex:believes <<{ ex:alice ex:knows ex:carol }>> .
-```
+### Inspecting direction with new BIFs
+
+See [New SPARQL 1.2 Built-in Functions](#new-sparql-12-built-in-functions) for
+`DIR()`, `LANGDIR()`, `hasLANGDIR()`, `STRLANGDIR()` and `STRDIR()`.
 
 ---
 
-### Reified Triples
+## New SPARQL 1.2 Built-in Functions
 
-Reified triples allow a resource (IRI or blank node) to be associated with a triple term via `rdf:reifies`.
+| Function                       | Internal code                 | Notes                                         |
+| ------------------------------ | ----------------------------- | --------------------------------------------- |
+| `hasLANG(literal)`             | `SPAR_BIF_HASLANG`            | Boolean — does the literal carry a lang tag?  |
+| `hasLANGDIR(literal)`          | `SPAR_BIF_HASLANGDIR`         | Boolean — does it carry a direction?          |
+| `LANGDIR(literal)`             | `SPAR_BIF_LANGDIR`            | Returns `"ltr"` / `"rtl"` / unbound.          |
+| `STRLANGDIR(str, lang, dir)`   | `SPAR_BIF_STRLANGDIR`         | Build a `dirLangString` literal.              |
+| `STRDIR(str, dir)`             | `SPAR_BIF_STRDIR`             | Build a directional plain string.             |
+| `DIR(literal)`                 | `SPAR_BIF_DIR`                | Direction component (`"ltr"` / `"rtl"`).      |
+| `sameValue` / `SAMEVALUE`      | `SPAR_BIF_SAMEVALUE`          | Value-based equality (vs. term-based).        |
+| `isTRIPLE(x)` / `ISTRIPLE`     | `SPAR_BIF_ISTRIPLE`           | Is `x` a triple-term IRI?                     |
+| `TRIPLE(s, p, o)`              | `SPAR_BIF_TRIPLE`             | Construct a triple-term IRI.                  |
+| `SUBJECT(tt)`                  | `SPAR_BIF_TRIPLE_SUBJECT`     | Extract subject of a triple term.             |
+| `PREDICATE(tt)`                | `SPAR_BIF_TRIPLE_PREDICATE`   | Extract predicate of a triple term.           |
+| `OBJECT(tt)`                   | `SPAR_BIF_TRIPLE_OBJECT`      | Extract object of a triple term.              |
+| `contains_token`               | `SPAR_BIF_CONTAINS_TOKEN`     | SPARQL 1.2 extra.                             |
+| `format_number`                | `SPAR_BIF_FORMAT_NUMBER`      | SPARQL 1.2 extra.                             |
+| `UNNEST(expr) AS ?var`         | `SPAR_BIF_UNNEST`             | Expand an array/list expression into rows.    |
 
-- Shorthand reified triple `<< s p o >>` — emits a reifier blank node and an `rdf:reifies` triple
-- Explicit reifier `<< s p o ~id >>` (IRI or blank node) and anonymous reifier `<< s p o ~ >>`
-- Two-step semantics: the reifier resource is the blank node or IRI; the triple term is the object of `rdf:reifies`
-- New `rdf:reifies` uname constant and `rdfs:Proposition` class
-- `RDF_12_VOCAB_INIT()` bootstraps the `rdfs:Proposition` class and `rdf:reifies` property in graph `urn:rdf12:vocab`
+`sameValue` complements `sameTerm` by providing value-based equality.
+`contains_token` and `format_number` are SPARQL 1.2 extras and are flagged in
+service descriptions as `SSG_SD_SPARQL12`.
 
-**Example — shorthand reified triple (anonymous reifier):**
-```turtle
-@prefix ex: <http://example.org/> .
-@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+### `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT`
 
-<< ex:alice ex:knows ex:carol >> ex:certainty "0.9"^^xsd:decimal .
-```
-This emits a blank node `_:b0` such that `_:b0 rdf:reifies <<( ex:alice ex:knows ex:carol )>>`.
-
-**Example — explicit named reifier:**
-```turtle
-<< ex:alice ex:knows ex:carol ~ex:stmt1 >> .
-ex:stmt1 ex:certainty "0.9"^^xsd:decimal .
-```
-
-**Example — querying the reifier:**
 ```sparql
-SELECT ?reifier ?certainty WHERE {
-  ?reifier rdf:reifies <<( ex:alice ex:knows ex:carol )>> .
-  ?reifier ex:certainty ?certainty .
+PREFIX ex:   <http://example.org/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?statement ?s ?p ?o
+WHERE {
+  ?subject prov:wasDerivedFrom ?statement .
+  FILTER (isTRIPLE(?statement))
+  BIND (SUBJECT(?statement)   AS ?s)
+  BIND (PREDICATE(?statement) AS ?p)
+  BIND (OBJECT(?statement)    AS ?o)
 }
 ```
 
----
+Build a triple term inline:
 
-### Annotation Syntax (Turtle / SPARQL)
-
-Annotation blocks provide a concise way to attach properties to a triple using an implicit reifier.
-
-- Annotation blocks `{| ... |}` after a triple — emits an implicit reifier
-- Bare reifier suffix `~iri` / `~_:bnode` / `~` after a triple object — combines with an optional annotation block
-- New tokens: `ANNOTATION_L` (`{|`), `ANNOTATION_R` (`|}`), `TILDE` / `TILDE_L`
-
-**Example — annotation block in Turtle:**
-```turtle
-ex:alice ex:knows ex:carol
-    {| ex:certainty "0.9"^^xsd:decimal ;
-       ex:source ex:DBpedia |} .
-```
-This is equivalent to emitting an implicit reifier blank node with `rdf:reifies <<( ex:alice ex:knows ex:carol )>>` and the two annotation triples attached to it.
-
-**Example — querying annotation properties in SPARQL:**
 ```sparql
-SELECT ?certainty ?source WHERE {
-  ex:alice ex:knows ex:carol
-      {| ex:certainty ?certainty ; ex:source ?source |} .
-}
-```
-
----
-
-### Directional Language-Tagged Strings (`rdf:dirLangString`)
-
-Text direction can now be explicitly associated with language-tagged string literals.
-
-- New literal form `"text"@lang--ltr` / `"text"@lang--rtl` in Turtle; `"text"@lang~ltr` / `"text"@lang~rtl` in SPARQL
-- Direction persisted in the language tag as `<lang>--ltr` or `<lang>--rtl`
-- New tokens `DIR_LTR` / `DIR_RTL` and lexer state `TURTLE_DIR_AFTER_LANG`
-- New `ttlp_obj_dir` field; `ttlp_triple_l_and_inf_prepare` gains an `o_dir` parameter
-
-**Example — directional string literals in Turtle:**
-```turtle
-ex:book ex:title "The Lord of the Rings"@en--ltr .
-ex:book ex:titleAr "سيد الخواتم"@ar--rtl .
-```
-
-**Example — filtering by direction in SPARQL:**
-```sparql
-SELECT ?title WHERE {
-  ?book ex:title ?title .
-  FILTER (LANGDIR(?title) = "rtl")
-}
-```
-
----
-
-### New SPARQL 1.2 Built-in Functions
-
-The following built-in functions are introduced to support triple terms, language direction, and value equality.
-
-| Function | Notes |
-|---|---|
-| `hasLANG(literal)` | Returns true if the literal has a language tag |
-| `hasLANGDIR(literal)` | Returns true if the literal has a language tag with a direction |
-| `LANGDIR(literal)` | Returns the direction component of a language tag (`"ltr"` or `"rtl"`) |
-| `STRLANGDIR(str, lang, dir)` | Constructs a directional language-tagged string |
-| `STRDIR(str, dir)` | Constructs a string with a direction |
-| `DIR(literal)` | Returns the base direction of a literal |
-| `sameValue` / `SAMEVALUE` | Value-based equality, complementing `sameTerm` |
-| `isTRIPLE(x)` / `ISTRIPLE` | Returns true if the argument is a triple term |
-| `TRIPLE(s, p, o)` | Triple-term constructor |
-| `SUBJECT(tt)` / `PREDICATE(tt)` / `OBJECT(tt)` | Triple-term component accessors |
-| `contains_token` / `format_number` | SPARQL 1.2 extras, marked `SSG_SD_SPARQL12` |
-| `UNNEST(expr) AS ?var` | Unnests a list-valued expression into rows |
-
-**Example — constructing and decomposing a triple term:**
-```sparql
-SELECT ?s ?p ?o WHERE {
-  BIND (TRIPLE(ex:alice, ex:knows, ex:carol) AS ?tt)
-  BIND (SUBJECT(?tt)   AS ?s)
-  BIND (PREDICATE(?tt) AS ?p)
-  BIND (OBJECT(?tt)    AS ?o)
-}
-```
-
-**Example — value equality with `sameValue`:**
-```sparql
-# sameValue treats numeric 1 and "1"^^xsd:integer as equal;
-# sameTerm would return false for different lexical forms.
-SELECT ?x WHERE {
-  ?s ex:count ?x .
-  FILTER (sameValue(?x, 1))
-}
-```
-
-**Example — directional language functions:**
-```sparql
-SELECT ?title WHERE {
-  ?book ex:title ?title .
-  FILTER (hasLANGDIR(?title) && LANGDIR(?title) = "rtl")
-}
-```
-
-**Example — `UNNEST`:**
-```sparql
-SELECT ?tag WHERE {
-  ex:article ex:tags ("rdf" "sparql" "linked-data") .
-  UNNEST(ex:tags) AS ?tag .
-}
-```
-
----
-
-### SPARQL 1.2 Prolog: VERSION Directive
-
-- New tokens `VERSION_L` / `_AT_version_L`
-- `@VERSION "1.2"` accepted in Turtle and SPARQL prologues
-- Must appear before `BASE`; long (triple-quoted) string literals are disallowed in this context
-
-**Example — VERSION directive in a SPARQL query:**
-```sparql
-@VERSION "1.2"
-BASE <http://example.org/>
 PREFIX ex: <http://example.org/>
 
-SELECT ?tt WHERE {
-  ?s ex:believes ?tt .
-  FILTER isTRIPLE(?tt)
+SELECT (TRIPLE(ex:alice, ex:knows, ex:bob) AS ?stmt) WHERE {}
+```
+
+### `hasLANG` / `hasLANGDIR` / `LANGDIR` / `DIR`
+
+```sparql
+PREFIX ex:  <http://example.org/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+
+SELECT ?title ?lang ?dir
+WHERE {
+  ?doc ex:title ?title .
+  FILTER (hasLANGDIR(?title))
+  BIND (LANG(?title)   AS ?lang)
+  BIND (LANGDIR(?title) AS ?dir)   # -> "ltr" or "rtl"
+}
+```
+
+### `STRLANGDIR` / `STRDIR`
+
+```sparql
+PREFIX ex:  <http://example.org/>
+
+# Mint a directional language-tagged string.
+SELECT (STRLANGDIR("مرحبا", "ar", "rtl") AS ?greeting) WHERE {}
+
+# Mint a directional string without a language tag.
+SELECT (STRDIR("Hello", "ltr") AS ?greeting) WHERE {}
+```
+
+### `sameValue` vs. `sameTerm`
+
+```sparql
+PREFIX ex:  <http://example.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+# sameTerm distinguishes by lexical form + datatype; sameValue compares values.
+SELECT ?same1 ?same2
+WHERE {
+  BIND (sameTerm("1"^^xsd:integer, "1.0"^^xsd:decimal) AS ?same1)  # false
+  BIND (sameValue("1"^^xsd:integer, "1.0"^^xsd:decimal) AS ?same2) # true
+}
+```
+
+### `contains_token` / `format_number`
+
+```sparql
+PREFIX ex: <http://example.org/>
+
+SELECT ?doc
+WHERE {
+  ?doc ex:body ?body .
+  FILTER (contains_token(?body, "quantum"))
+}
+```
+
+```sparql
+PREFIX ex:  <http://example.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT (format_number(12345.678, "###,##0.00") AS ?pretty) WHERE {}
+```
+
+### `UNNEST`
+
+```sparql
+PREFIX ex: <http://example.org/>
+
+# Expand an array-valued expression into rows.
+SELECT ?tag
+WHERE {
+  ?doc ex:tags ?tags .
+  UNNEST(?tags) AS ?tag
 }
 ```
 
 ---
 
-### New RDF Datatypes Recognized
+## SPARQL 1.2 Prolog: `VERSION` Directive
 
-- `rdf:HTML` (`uname_rdf_ns_uri_HTML`)
-- `rdf:JSON` (`uname_rdf_ns_uri_JSON`)
+- New tokens: `VERSION_L`, `_AT_version_L`.
+- `@VERSION "1.2"` accepted in the Turtle / SPARQL prolog.
+- **Long (triple-quoted) string literals are rejected after `VERSION`.**
+- Must appear **before** `BASE`.
 
-**Example:**
+### Turtle
+
 ```turtle
-ex:page ex:content "<p>Hello <b>world</b></p>"^^rdf:HTML .
-ex:item ex:data    "{\"key\": \"value\"}"^^rdf:JSON .
+@version "1.2" .
+@base    <http://example.org/> .
+@prefix  ex:  <http://example.org/> .
+
+ex:doc1 ex:title "Hello"@en--ltr .
 ```
 
----
+### SPARQL
 
-### RDF/XML Parser Extensions
-
-- `rdf:parseType="Triple"` with `rdf:subject`, `rdf:predicate`, `rdf:object` child elements (`XRL_PARSETYPE_TRIPLE`)
-- `rdf:annotation="IRI"` and `rdf:annotationNodeID="..."` attributes on property elements
-
-**Example — triple term in RDF/XML:**
-```xml
-<rdf:Description rdf:about="http://example.org/bob">
-  <ex:believes rdf:parseType="Triple">
-    <rdf:subject rdf:resource="http://example.org/alice"/>
-    <rdf:predicate rdf:resource="http://example.org/knows"/>
-    <rdf:object rdf:resource="http://example.org/carol"/>
-  </ex:believes>
-</rdf:Description>
-```
-
-**Example — annotation in RDF/XML:**
-```xml
-<rdf:Description rdf:about="http://example.org/alice">
-  <ex:knows rdf:resource="http://example.org/carol"
-            rdf:annotation="http://example.org/stmt1"/>
-</rdf:Description>
-```
-
----
-
-### N-Quads / N-Triples 1.2 Extensions
-
-- Triple terms accepted in object position (recursive via `nq_tt_object`)
-- Direction tag suffix supported on language-tagged literals
-- `@version` directive recognized
-
-**Example — triple term in N-Triples:**
----
-
-### Turtle / SPARQL Lexer Refinements
-
-- BCP-47-conformant language tags: subtag length capped at 1–8 characters (previously unbounded)
-- Stricter IRI validation: `<...>` body now rejects embedded `<`
-- Tracking of long vs. short string literal form (`ttlp_last_string_is_long`, `sparp_string_literal_lexval`) — used to reject triple-quoted strings in the `VERSION` directive
-
----
-
-### Configuration / Compiler Hooks
-
-- New define `sparql12:show-triple-terms` (`"yes"` / `"no"`) controls whether internal SPARQL 1.2 triple-term helper variables are exposed in `SELECT *` results
-- `SSG_SD_SPARQL12` service-description bit for the new built-in functions
-
----
-
-### Result Serialization Updates
-
-- New writers for triple-term lexical components in XML, JSON, TSV, and CSV result formats (`SPARQL_RESULTS_*_WRITE_TT_LEX_TERM`, `RDF_TTL_WRITE_SS_VALUE`)
-- `RDF_TRIPLES_FOLD_TRIPLE_TERMS` and `RDF_TRIPLES_CANONICALIZE_GENERATED_REIFIERS` for canonical serialization
-- `RDF_STAR_TT_VALUE_EQ`, `RDF_STAR_TT_OBJ_EQ`, `RDF_STAR_ORDER_KEY` for value-equality and ordering of triple-term IRIs
-- `RDF_STAR_TT_CHECK_BARE` / `RDF_STAR_TT_CHECK_REIF` / `RDF_STAR_TT_MATCH` / `RDF_STAR_TT_GET_S/P/O` for runtime pattern matching against triple-term IRIs
-
----
-
-## Validation Rules
-
-The following constraints are enforced at parse and execution time.
-
-- Blank nodes are forbidden as triple-term predicates
-- Triple terms cannot be used as the subject of a triple in source documents
-- `BIND` permits only bare triple terms `<<(s p o)>>`; reified and asserted forms are not allowed
-- `VALUES` rejects literal or nested triple-term subjects, and any blank node inside a triple term
-- Duplicate variables in a `VALUES` header are now rejected
-
-**Example — invalid usage (blank node as predicate):**
-```turtle
-# INVALID: blank node as predicate inside a triple term
-ex:bob ex:believes <<( ex:alice _:b0 ex:carol )>> .
-```
-
-**Example — invalid usage (triple term as subject):**
-```turtle
-# INVALID: triple term in subject position
-<<( ex:alice ex:knows ex:carol )>> ex:certainty "0.9"^^xsd:decimal .
-```
-
-**Example — invalid BIND usage:**
 ```sparql
-# INVALID: reified form inside BIND
-BIND (<< ex:alice ex:knows ex:carol >> AS ?t)
+VERSION "1.2"
+BASE   <http://example.org/>
+PREFIX ex:  <http://example.org/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
 
-# VALID: bare triple term inside BIND
-BIND (<<( ex:alice ex:knows ex:carol )>> AS ?t)
+SELECT ?s WHERE { ?s prov:wasDerivedFrom <<( ex:bob ex:knows ex:carol )>> }
 ```
+
+---
+
+## New RDF Datatypes Recognized
+
+| Datatype      | Internal uname                  |
+| ------------- | ------------------------------- |
+| `rdf:HTML`    | `uname_rdf_ns_uri_HTML`         |
+| `rdf:JSON`    | `uname_rdf_ns_uri_JSON`         |
+
+### Example
+
+```turtle
+@prefix ex:  <http://example.org/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+ex:page ex:body    "<p>Hello <em>world</em></p>"^^rdf:HTML .
+ex:page ex:payload "{\"a\":1,\"b\":[2,3]}"^^rdf:JSON .
+```
+
+---
+
+## RDF/XML Parser Extensions
+
+Two new parser features are recognized by the RDF/XML parser
+(`XRL_PARSETYPE_TRIPLE`):
+
+### `rdf:parseType="Triple"`
+
+A `Triple`-typed property element takes the form
+
+```xml
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:ex="http://example.org/"
+         xmlns:prov="http://www.w3.org/ns/prov#">
+
+  <rdf:Description rdf:about="http://example.org/alice">
+    <prov:wasDerivedFrom rdf:parseType="Triple">
+      <rdf:subject   rdf:resource="http://example.org/bob"/>
+      <rdf:predicate rdf:resource="http://example.org/knows"/>
+      <rdf:object    rdf:resource="http://example.org/carol"/>
+    </prov:wasDerivedFrom>
+  </rdf:Description>
+
+</rdf:RDF>
+```
+
+### `rdf:annotation` / `rdf:annotationNodeID`
+
+Attach a reifier to a property element:
+
+```xml
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:ex="http://example.org/"
+         xmlns:dct="http://purl.org/dc/terms/">
+
+  <rdf:Description rdf:about="http://example.org/alice">
+    <!-- Named reifier IRI -->
+    <ex:knows rdf:annotation="http://example.org/claim1"
+              rdf:resource="http://example.org/bob"/>
+
+    <!-- Or a blank-node reifier -->
+    <ex:knows rdf:annotationNodeID="r2"
+              rdf:resource="http://example.org/carol"/>
+  </rdf:Description>
+
+  <rdf:Description rdf:about="http://example.org/claim1">
+    <dct:created>2026-05-22</dct:created>
+  </rdf:Description>
+
+</rdf:RDF>
+```
+
+---
+
+## N-Quads / N-Triples 1.2 Extensions
+
+The N-Triples / N-Quads parsers gained three things:
+
+1. **Triple terms** in object position, recursively (`nq_tt_object`).
+2. **Direction tags** on language-tagged literals (`--ltr` / `--rtl`).
+3. **`@version`** directive recognition.
+
+### N-Triples 1.2 — triple-term object
+
+```nt
+@version "1.2" .
+<http://example.org/alice> <http://www.w3.org/ns/prov#wasDerivedFrom> <<( <http://example.org/bob> <http://example.org/knows> <http://example.org/carol> )>> .
+```
+
+### N-Triples 1.2 — directional language tag
+
+```nt
+<http://example.org/doc1> <http://example.org/title> "مرحبا بالعالم"@ar--rtl .
+<http://example.org/doc1> <http://example.org/title> "Hello"@en--ltr .
+```
+
+### N-Quads 1.2 — graph + triple term
+
+```nq
+<http://example.org/alice> <http://www.w3.org/ns/prov#wasDerivedFrom> <<( <http://example.org/bob> <http://example.org/knows> <http://example.org/carol> )>> <http://example.org/provenanceGraph> .
+```
+
+---
+
+## Turtle / SPARQL Lexer Refinements
+
+- **BCP-47-conformant language tag**: subtag length is now capped at 1–8
+  characters (previously unbounded). Tags like `"…"@a` and `"…"@ab-cd-ef`
+  are accepted; tags exceeding 8 characters per subtag are rejected.
+- **Stricter IRI validation**: the body of `<…>` rejects embedded `<`. An
+  IRI like `<http://bad/<oops>` now errors out at parse time instead of
+  being silently accepted.
+- **Long vs. short string literal tracking** (`ttlp_last_string_is_long`,
+  `sparp_string_literal_lexval`): used to reject triple-quoted strings
+  immediately after the `VERSION` directive.
+
+```turtle
+@prefix ex: <http://example.org/> .
+
+# OK: lang subtag length within 1-8.
+ex:a ex:label "hi"@en .
+ex:b ex:label "salut"@fr-CA .
+
+# Rejected by the lexer:
+#   ex:c ex:label "x"@thissubtagistoolong .
+#   ex:d ex:p     <http://bad/<oops> .
+```
+
+---
+
+## Configuration / Compiler Hooks
+
+### `sparql12:show-triple-terms`
+
+Controls whether internal SPARQL 1.2 triple-term helper variables are exposed
+in `SELECT *` result sets. Default: hidden (`"no"`).
+
+```sparql
+# Make every implicit triple-term helper var visible in SELECT *.
+DEFINE sparql12:show-triple-terms "yes"
+PREFIX ex: <http://example.org/>
+
+SELECT * WHERE {
+  ?s ex:knows ?o {| ?p ?meta |} .
+}
+```
+
+The value must be exactly `"yes"` or `"no"`; any other value raises a parse
+error from `sparql_core.c:1019`.
+
+### `SSG_SD_SPARQL12` service-description bit
+
+The bit `0x8000` in the service description marks the new BIFs (`STRDIR`,
+`DIR`, `ISTRIPLE`, `contains_token`, `format_number`, etc.) so SPARQL 1.2
+clients can negotiate feature availability.
+
+---
+
+## Result Serialization Updates
+
+- **New writers** for triple-term lexical components in XML, JSON, TSV, CSV
+  result formats: `SPARQL_RESULTS_*_WRITE_TT_LEX_TERM`,
+  `RDF_TTL_WRITE_SS_VALUE`.
+- **Canonicalization procedures**:
+  - `RDF_TRIPLES_FOLD_TRIPLE_TERMS` — collapse equivalent triple-term IRIs.
+  - `RDF_TRIPLES_CANONICALIZE_GENERATED_REIFIERS` — canonicalize generated
+    bnode reifier IRIs for deterministic output.
+- **Value-equality / ordering helpers**:
+  - `RDF_STAR_TT_VALUE_EQ`
+  - `RDF_STAR_TT_OBJ_EQ`
+  - `RDF_STAR_ORDER_KEY`
+- **Runtime pattern-matching** against triple-term IRIs:
+  - `RDF_STAR_TT_CHECK_BARE`
+  - `RDF_STAR_TT_CHECK_REIF`
+  - `RDF_STAR_TT_MATCH`
+  - `RDF_STAR_TT_GET_S` / `RDF_STAR_TT_GET_P` / `RDF_STAR_TT_GET_O`
+
+### Loading and querying — end-to-end
+
+```sql
+-- Step 1: Bootstrap RDF 1.2 vocabulary (rdf:reifies, rdfs:Proposition)
+RDF_12_VOCAB_INIT ();
+
+-- Step 2: Load Turtle 1.2 content with reifiers and annotations
+ttlp ('
+@prefix ex:  <http://example.org/> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:alice ex:knows ex:bob {| dct:created "2026-05-22"^^xsd:date |} .
+', '', 'http://example.org/g1');
+
+-- Step 3: SPARQL query that pulls the annotation back out
+SPARQL
+PREFIX ex:   <http://example.org/>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX dct:  <http://purl.org/dc/terms/>
+SELECT ?r ?createdOn
+FROM <http://example.org/g1>
+WHERE {
+  ?r rdf:reifies <<( ex:alice ex:knows ex:bob )>> ;
+     dct:created ?createdOn .
+};
+```
+
+---
+
+## Notable Validation Rules Enforced
+
+- **Blank node forbidden** as a triple-term predicate.
+- **Triple terms cannot be used as a triple subject** in source documents —
+  they appear in object position only.
+- **`BIND` permits only bare triple terms** `<<( s p o )>>`; reified or
+  asserted forms (`<< s p o >>`, `<<{ s p o }>>`) are rejected.
+- **`VALUES` rejects literal or nested-triple-term subjects**, and any blank
+  node inside triple terms.
+- **Duplicate variable in `VALUES` header** is now rejected.
+- A **bare triple term** `<<( s p o )>>` cannot stand as a top-level
+  standalone statement — it must be the object of an outer triple.
+
+### Examples of rejected input
+
+```sparql
+# Rejected: triple term as subject
+PREFIX ex: <http://example.org/>
+SELECT * WHERE { <<( ex:a ex:b ex:c )>> ex:p ?o . }
+
+# Rejected: reified form inside BIND
+PREFIX ex: <http://example.org/>
+SELECT ?x WHERE { BIND (<< ex:a ex:b ex:c >> AS ?x) }
+
+# Rejected: blank node inside a triple term inside VALUES
+PREFIX ex: <http://example.org/>
+SELECT * WHERE {
+  VALUES ?tt { <<( _:b ex:p ex:o )>> }
+  ?s ?p ?tt .
+}
+
+# Rejected: duplicate variable in VALUES header
+PREFIX ex: <http://example.org/>
+SELECT * WHERE { VALUES (?a ?a) { (ex:x ex:y) } }
+```
+
+## References
+
+- RDF 1.2 Concepts: <https://www.w3.org/TR/rdf12-concepts/>
+- RDF-star: <https://www.w3.org/2021/12/rdf-star.html>
