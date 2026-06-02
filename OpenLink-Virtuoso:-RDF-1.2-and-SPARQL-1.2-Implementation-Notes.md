@@ -1,4 +1,4 @@
-# OpenLink Virtuoso: RDF 1.2 and SPARQL 1.2 Implementation Notes
+# OpenLink Virtuoso: RDF 1.2 (RDF-star) and SPARQL 1.2 Implementation Notes
 _Copyright 2026 OpenLink Software <support@openlinksw.com>_
 
 
@@ -32,21 +32,14 @@ new built-in functions, and related parser and serialization updates.
 ## Triple Terms (core RDF 1.2 / RDF-star feature)
 
 A *triple term* is a triple used as a term in another triple. Virtuoso models a
-triple term internally as a minted IRI under the namespace
-`urn:rdf-star:triple:`, and exposes it to the parser via the
-`SPAR_TRIPLE_TERM` (node code `1026`) parse-tree node.
+triple term internally as a minted IRI under the namespace `urn:rdf-star:triple:`.
 
 Two surface forms are supported:
 
-| Form                  | Syntax            | Where allowed                                  |
-| --------------------- | ----------------- | ---------------------------------------------- |
-| **Bare** triple term  | `<<( s p o )>>`   | Object position only — never as subject        |
-| **Asserted** triple term | `<<{ s p o }>>` | Object position; also asserts the inner triple |
-
-Tokens: `TRIPLE_TERM_ASSERT_L` (`<<{`) / `TRIPLE_TERM_ASSERT_R` (`}>>`).
-
-IRIs are minted by the C helpers `ttlp_make_triple_term_iri` /
-`rdf_star_tt_iri_from_values_qst`.
+| Form                        | Syntax            | Where allowed                                  |
+| --------------------------- | ----------------- | ---------------------------------------------- |
+| **Bare** triple term        | `<<( s p o )>>`   | Object position only — never as subject        |
+| **Asserted** triple term    | `<<{ s p o }>>` | Object position; also asserts the inner triple |
 
 ### Inserting a triple with a bare triple-term object
 
@@ -83,36 +76,14 @@ WHERE {
 }
 ```
 
-### New SQL builtins for triple terms
-
-These can be called directly from SQL or from a SPARQL `bif:` function call:
-
-| Builtin                            | Purpose                                          |
-| ---------------------------------- | ------------------------------------------------ |
-| `rdf_triple_impl(s, p, o)`         | Build a triple-term IRI from three components.    |
-| `rdf_triple_term_iri_impl(...)`    | Low-level triple-term IRI minting.                |
-| `rdf_triple_subject_impl(tt)`      | Extract the subject of a triple-term IRI.         |
-| `rdf_triple_predicate_impl(tt)`    | Extract the predicate of a triple-term IRI.       |
-| `rdf_triple_object_impl(tt)`       | Extract the object of a triple-term IRI.          |
-| `rdf_triple_component_lex_impl(...)` | Extract a triple-term component as a lex value. |
-| `rdf_istriple_impl(x)`             | Returns 1 iff `x` is a triple-term IRI.           |
-
-```sql
--- Inspect a triple term from SQL
-SELECT id_to_iri (rdf_triple_subject_impl (iri_to_id (?, 0))) AS subj
-  FROM (SELECT 'urn:rdf-star:triple:...your-hash...' AS x) tmp;
-```
-
 ---
 
 ## Reified Triples
 
 A *reifier* names a triple so that statements can be made about that naming.
-Virtuoso supports the RDF 1.2 reifier syntax and translates each form into a
-two-step pattern:
-
-1. The reifier itself (a blank node, an IRI, or anonymous) — a `urn:rdf-star:reifier:` IRI in canonical form.
-2. A triple `<reifier> rdf:reifies <triple-term-IRI>`.
+Virtuoso supports the RDF 1.2 reifier syntax. Each reifier is represented as a
+`urn:rdf-star:reifier:` IRI in canonical form, connected via a
+`<reifier> rdf:reifies <triple-term-IRI>` triple.
 
 The `rdf:reifies` property and the `rdfs:Proposition` class are bootstrapped by
 the `RDF_12_VOCAB_INIT()` SQL routine into the graph `urn:rdf12:vocab`.
@@ -206,8 +177,6 @@ Annotation blocks let you attach metadata to the *most recently written* triple
 without explicitly naming a reifier. They desugar to a generated reifier plus
 `rdf:reifies` triple plus the annotation properties.
 
-New tokens: `ANNOTATION_L` (`{|`), `ANNOTATION_R` (`|}`), `TILDE` / `TILDE_L`.
-
 ### Annotation block — `{| ... |}`
 
 ```turtle
@@ -284,17 +253,12 @@ A `dirLangString` literal carries both a language tag and a base text
 direction. Virtuoso persists the direction in the language tag itself, so the
 internal representation is e.g. `ar--rtl` or `en--ltr`.
 
-| Format               | Direction                       |
-| -------------------- | ------------------------------- |
-| Turtle `"…"@lang--ltr` / `"…"@lang--rtl` | Direction encoded in tag       |
-| SPARQL `"…"@lang~ltr` / `"…"@lang~rtl`   | Direction via `~ltr` / `~rtl`  |
+| Format                                        | Direction                      |
+| --------------------------------------------- | ------------------------------ |
+| Turtle `"…"@lang--ltr` / `"…"@lang--rtl`     | Direction encoded in tag       |
+| SPARQL `"…"@lang~ltr` / `"…"@lang~rtl`       | Direction via `~ltr` / `~rtl`  |
 
-Implementation notes:
-
-- New lexer tokens `DIR_LTR` / `DIR_RTL` and lexer state `TURTLE_DIR_AFTER_LANG`.
-- New parse-tree field `ttlp_obj_dir`; `ttlp_triple_l_and_inf_prepare` gained
-  an `o_dir` parameter.
-- Datatype: `<http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString>`.
+Datatype URI: `<http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString>`.
 
 ### Insert with Turtle
 
@@ -320,7 +284,7 @@ WHERE {
 }
 ```
 
-### Inspecting direction with new BIFs
+### Inspecting direction with built-in functions
 
 See [New SPARQL 1.2 Built-in Functions](#new-sparql-12-built-in-functions) for
 `DIR()`, `LANGDIR()`, `hasLANGDIR()`, `STRLANGDIR()` and `STRDIR()`.
@@ -329,27 +293,27 @@ See [New SPARQL 1.2 Built-in Functions](#new-sparql-12-built-in-functions) for
 
 ## New SPARQL 1.2 Built-in Functions
 
-| Function                       | Internal code                 | Notes                                         |
-| ------------------------------ | ----------------------------- | --------------------------------------------- |
-| `hasLANG(literal)`             | `SPAR_BIF_HASLANG`            | Boolean — does the literal carry a lang tag?  |
-| `hasLANGDIR(literal)`          | `SPAR_BIF_HASLANGDIR`         | Boolean — does it carry a direction?          |
-| `LANGDIR(literal)`             | `SPAR_BIF_LANGDIR`            | Returns `"ltr"` / `"rtl"` / unbound.          |
-| `STRLANGDIR(str, lang, dir)`   | `SPAR_BIF_STRLANGDIR`         | Build a `dirLangString` literal.              |
-| `STRDIR(str, dir)`             | `SPAR_BIF_STRDIR`             | Build a directional plain string.             |
-| `DIR(literal)`                 | `SPAR_BIF_DIR`                | Direction component (`"ltr"` / `"rtl"`).      |
-| `sameValue` / `SAMEVALUE`      | `SPAR_BIF_SAMEVALUE`          | Value-based equality (vs. term-based).        |
-| `isTRIPLE(x)` / `ISTRIPLE`     | `SPAR_BIF_ISTRIPLE`           | Is `x` a triple-term IRI?                     |
-| `TRIPLE(s, p, o)`              | `SPAR_BIF_TRIPLE`             | Construct a triple-term IRI.                  |
-| `SUBJECT(tt)`                  | `SPAR_BIF_TRIPLE_SUBJECT`     | Extract subject of a triple term.             |
-| `PREDICATE(tt)`                | `SPAR_BIF_TRIPLE_PREDICATE`   | Extract predicate of a triple term.           |
-| `OBJECT(tt)`                   | `SPAR_BIF_TRIPLE_OBJECT`      | Extract object of a triple term.              |
-| `contains_token`               | `SPAR_BIF_CONTAINS_TOKEN`     | SPARQL 1.2 extra.                             |
-| `format_number`                | `SPAR_BIF_FORMAT_NUMBER`      | SPARQL 1.2 extra.                             |
-| `UNNEST(expr) AS ?var`         | `SPAR_BIF_UNNEST`             | Expand an array/list expression into rows.    |
+| Function                       | Notes                                         |
+| ------------------------------ | --------------------------------------------- |
+| `hasLANG(literal)`             | Boolean — does the literal carry a lang tag?  |
+| `hasLANGDIR(literal)`          | Boolean — does it carry a direction?          |
+| `LANGDIR(literal)`             | Returns `"ltr"` / `"rtl"` / unbound.          |
+| `STRLANGDIR(str, lang, dir)`   | Build a `dirLangString` literal.              |
+| `STRDIR(str, dir)`             | Build a directional plain string.             |
+| `DIR(literal)`                 | Direction component (`"ltr"` / `"rtl"`).      |
+| `sameValue` / `SAMEVALUE`      | Value-based equality (vs. term-based).        |
+| `isTRIPLE(x)` / `ISTRIPLE`     | Is `x` a triple-term IRI?                     |
+| `TRIPLE(s, p, o)`              | Construct a triple-term IRI.                  |
+| `SUBJECT(tt)`                  | Extract subject of a triple term.             |
+| `PREDICATE(tt)`                | Extract predicate of a triple term.           |
+| `OBJECT(tt)`                   | Extract object of a triple term.              |
+| `contains_token`               | SPARQL 1.2 extra.                             |
+| `format_number`                | SPARQL 1.2 extra.                             |
+| `UNNEST(expr) AS ?var`         | Expand an array/list expression into rows.    |
 
 `sameValue` complements `sameTerm` by providing value-based equality.
-`contains_token` and `format_number` are SPARQL 1.2 extras and are flagged in
-service descriptions as `SSG_SD_SPARQL12`.
+`contains_token` and `format_number` are SPARQL 1.2 extras advertised in
+service descriptions so SPARQL 1.2 clients can negotiate feature availability.
 
 ### `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT`
 
@@ -452,10 +416,9 @@ WHERE {
 
 ## SPARQL 1.2 Prolog: `VERSION` Directive
 
-- New tokens: `VERSION_L`, `_AT_version_L`.
-- `@VERSION "1.2"` accepted in the Turtle / SPARQL prolog.
-- **Long (triple-quoted) string literals are rejected after `VERSION`.**
-- Must appear **before** `BASE`.
+`@VERSION "1.2"` is accepted in the Turtle / SPARQL prolog. It must appear
+**before** `BASE`. Long (triple-quoted) string literals are rejected after
+`VERSION`.
 
 ### Turtle
 
@@ -482,10 +445,10 @@ SELECT ?s WHERE { ?s prov:wasDerivedFrom <<( ex:bob ex:knows ex:carol )>> }
 
 ## New RDF Datatypes Recognized
 
-| Datatype      | Internal uname                  |
-| ------------- | ------------------------------- |
-| `rdf:HTML`    | `uname_rdf_ns_uri_HTML`         |
-| `rdf:JSON`    | `uname_rdf_ns_uri_JSON`         |
+| Datatype      | IRI                                              |
+| ------------- | ------------------------------------------------ |
+| `rdf:HTML`    | `http://www.w3.org/1999/02/22-rdf-syntax-ns#HTML` |
+| `rdf:JSON`    | `http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON` |
 
 ### Example
 
@@ -501,12 +464,9 @@ ex:page ex:payload "{\"a\":1,\"b\":[2,3]}"^^rdf:JSON .
 
 ## RDF/XML Parser Extensions
 
-Two new parser features are recognized by the RDF/XML parser
-(`XRL_PARSETYPE_TRIPLE`):
-
 ### `rdf:parseType="Triple"`
 
-A `Triple`-typed property element takes the form
+A `Triple`-typed property element takes the form:
 
 ```xml
 <?xml version="1.0"?>
@@ -556,9 +516,9 @@ Attach a reifier to a property element:
 
 ## N-Quads / N-Triples 1.2 Extensions
 
-The N-Triples / N-Quads parsers gained three things:
+The N-Triples / N-Quads parsers support three new features:
 
-1. **Triple terms** in object position, recursively (`nq_tt_object`).
+1. **Triple terms** in object position, recursively.
 2. **Direction tags** on language-tagged literals (`--ltr` / `--rtl`).
 3. **`@version`** directive recognition.
 
@@ -587,14 +547,11 @@ The N-Triples / N-Quads parsers gained three things:
 ## Turtle / SPARQL Lexer Refinements
 
 - **BCP-47-conformant language tag**: subtag length is now capped at 1–8
-  characters (previously unbounded). Tags like `"…"@a` and `"…"@ab-cd-ef`
-  are accepted; tags exceeding 8 characters per subtag are rejected.
+  characters. Tags like `"…"@a` and `"…"@ab-cd-ef` are accepted; tags
+  exceeding 8 characters per subtag are rejected.
 - **Stricter IRI validation**: the body of `<…>` rejects embedded `<`. An
-  IRI like `<http://bad/<oops>` now errors out at parse time instead of
-  being silently accepted.
-- **Long vs. short string literal tracking** (`ttlp_last_string_is_long`,
-  `sparp_string_literal_lexval`): used to reject triple-quoted strings
-  immediately after the `VERSION` directive.
+  IRI like `<http://bad/<oops>` now errors at parse time instead of being
+  silently accepted.
 
 ```turtle
 @prefix ex: <http://example.org/> .
@@ -610,12 +567,13 @@ ex:b ex:label "salut"@fr-CA .
 
 ---
 
-## Configuration / Compiler Hooks
+## Configuration
 
 ### `sparql12:show-triple-terms`
 
 Controls whether internal SPARQL 1.2 triple-term helper variables are exposed
-in `SELECT *` result sets. Default: hidden (`"no"`).
+in `SELECT *` result sets. Default: hidden (`"no"`). The value must be exactly
+`"yes"` or `"no"`; any other value raises a parse error.
 
 ```sparql
 # Make every implicit triple-term helper var visible in SELECT *.
@@ -627,35 +585,13 @@ SELECT * WHERE {
 }
 ```
 
-The value must be exactly `"yes"` or `"no"`; any other value raises a parse
-error from `sparql_core.c:1019`.
-
-### `SSG_SD_SPARQL12` service-description bit
-
-The bit `0x8000` in the service description marks the new BIFs (`STRDIR`,
-`DIR`, `ISTRIPLE`, `contains_token`, `format_number`, etc.) so SPARQL 1.2
-clients can negotiate feature availability.
-
 ---
 
-## Result Serialization Updates
+## Result Serialization
 
-- **New writers** for triple-term lexical components in XML, JSON, TSV, CSV
-  result formats: `SPARQL_RESULTS_*_WRITE_TT_LEX_TERM`,
-  `RDF_TTL_WRITE_SS_VALUE`.
-- **Canonicalization procedures**:
-  - `RDF_TRIPLES_FOLD_TRIPLE_TERMS` — collapse equivalent triple-term IRIs.
-  - `RDF_TRIPLES_CANONICALIZE_GENERATED_REIFIERS` — canonicalize generated
-    bnode reifier IRIs for deterministic output.
-- **Value-equality / ordering helpers**:
-  - `RDF_STAR_TT_VALUE_EQ`
-  - `RDF_STAR_TT_OBJ_EQ`
-  - `RDF_STAR_ORDER_KEY`
-- **Runtime pattern-matching** against triple-term IRIs:
-  - `RDF_STAR_TT_CHECK_BARE`
-  - `RDF_STAR_TT_CHECK_REIF`
-  - `RDF_STAR_TT_MATCH`
-  - `RDF_STAR_TT_GET_S` / `RDF_STAR_TT_GET_P` / `RDF_STAR_TT_GET_O`
+Triple-term components are serialized in XML, JSON, TSV, and CSV result
+formats. Virtuoso provides canonicalization for triple-term IRIs and
+generated blank-node reifier IRIs to produce deterministic output.
 
 ### Loading and querying — end-to-end
 
@@ -726,4 +662,4 @@ SELECT * WHERE { VALUES (?a ?a) { (ex:x ex:y) } }
 ## References
 
 - RDF 1.2 Concepts: <https://www.w3.org/TR/rdf12-concepts/>
-- RDF-star: <https://www.w3.org/2021/12/rdf-star.html>
+- SPARQL 1.2 <https://www.w3.org/TR/sparql12-query/>
